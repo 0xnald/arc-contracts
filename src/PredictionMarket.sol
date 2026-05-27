@@ -5,6 +5,23 @@ interface IERC20 {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
     function balanceOf(address account) external view returns (uint256);
+    function decimals() external view returns (uint8);
+}
+
+library SafeERC20Lite {
+    function safeTransfer(IERC20 token, address to, uint256 amount) internal {
+        _callOptionalReturn(address(token), abi.encodeCall(token.transfer, (to, amount)));
+    }
+
+    function safeTransferFrom(IERC20 token, address from, address to, uint256 amount) internal {
+        _callOptionalReturn(address(token), abi.encodeCall(token.transferFrom, (from, to, amount)));
+    }
+
+    function _callOptionalReturn(address token, bytes memory data) private {
+        (bool success, bytes memory returndata) = token.call(data);
+        require(success, "USDC call failed");
+        require(returndata.length == 0 || abi.decode(returndata, (bool)), "USDC operation failed");
+    }
 }
 
 /**
@@ -74,6 +91,8 @@ interface IERC20 {
  *  - Slippage protection on every trade
  */
 contract PredictionMarket {
+    using SafeERC20Lite for IERC20;
+
     // ============ CONSTANTS ============
 
     /// @notice Trading fee in basis points. 200 = 2%
@@ -160,6 +179,7 @@ contract PredictionMarket {
     ) {
         require(_endsAt > block.timestamp, "End must be in future");
         require(_initialLiquidity >= MIN_INITIAL_LIQUIDITY, "Insufficient initial liquidity");
+        require(IERC20(_usdc).decimals() == 6, "USDC must have 6 decimals");
 
         factory = _factory;
         usdc = IERC20(_usdc);
@@ -270,7 +290,7 @@ contract PredictionMarket {
         if (sharesOut < minSharesOut) revert SlippageExceeded();
 
         // Pull USDC from user
-        require(usdc.transferFrom(msg.sender, address(this), usdcAmount), "USDC transferFrom failed");
+        usdc.safeTransferFrom(msg.sender, address(this), usdcAmount);
 
         // Track fee
         uint256 fee = (usdcAmount * FEE_BPS) / FEE_DENOMINATOR;
@@ -339,7 +359,7 @@ contract PredictionMarket {
             noReserve = noR + S - Y;
         }
 
-        require(usdc.transfer(msg.sender, usdcOut), "USDC transfer failed");
+        usdc.safeTransfer(msg.sender, usdcOut);
 
         emit Trade(msg.sender, side, false, usdcOut, shareAmount, getYesPrice());
     }
@@ -390,7 +410,7 @@ contract PredictionMarket {
         }
 
         if (usdcPayout > 0) {
-            require(usdc.transfer(msg.sender, usdcPayout), "USDC transfer failed");
+            usdc.safeTransfer(msg.sender, usdcPayout);
         }
 
         emit Claimed(msg.sender, userYes + userNo, usdcPayout);
@@ -402,7 +422,7 @@ contract PredictionMarket {
         amount = accumulatedFees;
         accumulatedFees = 0;
         if (amount > 0) {
-            require(usdc.transfer(to, amount), "USDC transfer failed");
+            usdc.safeTransfer(to, amount);
         }
     }
 

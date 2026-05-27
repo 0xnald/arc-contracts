@@ -3,11 +3,28 @@ pragma solidity ^0.8.24;
 
 import {PredictionMarket} from "./PredictionMarket.sol";
 
-interface IERC20 {
+interface IFactoryERC20 {
     function transfer(address to, uint256 amount) external returns (bool);
     function transferFrom(address from, address to, uint256 amount) external returns (bool);
     function balanceOf(address account) external view returns (uint256);
     function approve(address spender, uint256 amount) external returns (bool);
+    function decimals() external view returns (uint8);
+}
+
+library SafeFactoryERC20Lite {
+    function safeTransfer(IFactoryERC20 token, address to, uint256 amount) internal {
+        _callOptionalReturn(address(token), abi.encodeCall(token.transfer, (to, amount)));
+    }
+
+    function safeTransferFrom(IFactoryERC20 token, address from, address to, uint256 amount) internal {
+        _callOptionalReturn(address(token), abi.encodeCall(token.transferFrom, (from, to, amount)));
+    }
+
+    function _callOptionalReturn(address token, bytes memory data) private {
+        (bool success, bytes memory returndata) = token.call(data);
+        require(success, "USDC call failed");
+        require(returndata.length == 0 || abi.decode(returndata, (bool)), "USDC operation failed");
+    }
 }
 
 /**
@@ -33,6 +50,8 @@ interface IERC20 {
  * events to populate its database.
  */
 contract MarketFactory {
+    using SafeFactoryERC20Lite for IFactoryERC20;
+
     // ============ STATE ============
 
     address public owner;
@@ -88,6 +107,7 @@ contract MarketFactory {
 
     constructor(address _usdc) {
         if (_usdc == address(0)) revert ZeroAddress();
+        require(IFactoryERC20(_usdc).decimals() == 6, "USDC must have 6 decimals");
         usdc = _usdc;
         owner = msg.sender;
         curators[msg.sender] = true; // owner is curator by default
@@ -114,10 +134,7 @@ contract MarketFactory {
         uint256 initialLiquidity
     ) external onlyCurator returns (address market) {
         // Pull USDC from curator BEFORE deploying so deployment fails cleanly if no approval
-        require(
-            IERC20(usdc).transferFrom(msg.sender, address(this), initialLiquidity),
-            "USDC pull failed"
-        );
+        IFactoryERC20(usdc).safeTransferFrom(msg.sender, address(this), initialLiquidity);
 
         // Deploy new market — `address(this)` becomes its factory/admin
         PredictionMarket m = new PredictionMarket(
@@ -133,7 +150,7 @@ contract MarketFactory {
         market = address(m);
 
         // Forward the USDC to the new market so it can pay out winners later
-        require(IERC20(usdc).transfer(market, initialLiquidity), "USDC forward failed");
+        IFactoryERC20(usdc).safeTransfer(market, initialLiquidity);
 
         markets.push(market);
         isMarket[market] = true;

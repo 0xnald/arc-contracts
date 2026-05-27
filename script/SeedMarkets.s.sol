@@ -2,8 +2,12 @@
 pragma solidity ^0.8.24;
 
 import {Script, console2} from "forge-std/Script.sol";
-import {MockUSDC} from "../src/MockUSDC.sol";
 import {MarketFactory} from "../src/MarketFactory.sol";
+
+interface IERC20Like {
+    function balanceOf(address account) external view returns (uint256);
+    function approve(address spender, uint256 amount) external returns (bool);
+}
 
 /**
  * SeedMarkets — creates a handful of starter markets after deploy.
@@ -20,19 +24,16 @@ contract SeedMarkets is Script {
         uint256 pk = vm.envUint("DEPLOYER_PRIVATE_KEY");
         address factoryAddr = vm.envAddress("FACTORY_ADDRESS");
         address usdcAddr = vm.envAddress("USDC_ADDRESS");
-
         MarketFactory factory = MarketFactory(factoryAddr);
-        MockUSDC usdc = MockUSDC(usdcAddr);
+        IERC20Like usdc = IERC20Like(usdcAddr);
 
         uint256 perMarketLiquidity = 500 * 10**6; // $500 each
         uint256 totalNeeded = perMarketLiquidity * 5;
 
         vm.startBroadcast(pk);
 
-        // Make sure deployer has enough USDC
-        while (usdc.balanceOf(vm.addr(pk)) < totalNeeded) {
-            usdc.faucet();
-        }
+        // Make sure deployer has enough native USDC.
+        require(usdc.balanceOf(vm.addr(pk)) >= totalNeeded, "Insufficient USDC to seed markets");
 
         // Approve factory once for total
         usdc.approve(factoryAddr, totalNeeded);
